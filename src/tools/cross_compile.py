@@ -1,18 +1,12 @@
 #!/usr/bin/env python3
-"""交叉编译工具。
+"""构建工具。
 
-支持在不同平台编译 Linux/Windows 可执行文件:
-    python cross_compile.py linux       # 编译 Linux 版本
-    python cross_compile.py windows     # 编译 Windows 版本
-    python cross_compile.py all         # 编译所有平台
-    python cross_compile.py clean       # 清理构建产物
-
-Linux 上编译 Windows (需要 wine 和交叉编译工具)。
-Windows 上编译 Linux (需要 Docker)。
+用法:
+    python cross_compile.py     # 根据当前系统编译
+    python cross_compile.py clean  # 清理构建产物
 """
 
 import argparse
-import glob
 import os
 import platform
 import shutil
@@ -23,7 +17,6 @@ from typing import List, Optional
 
 def get_project_root() -> str:
     """获取项目根目录。"""
-    # cross_compile.py 在 src/tools/ 下
     return os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -48,11 +41,14 @@ def generate_spec(
     script_path: str,
     build_dir: str,
     datas: Optional[List[tuple]] = None,
+    output_dir: Optional[str] = None,
 ) -> str:
-    """动态生成 PyInstaller spec 文件, 使用绝对路径确保跨平台兼容。"""
+    """动态生成 PyInstaller spec 文件。"""
     spec_path = os.path.join(build_dir, f"{target_name}.spec")
     project_root = get_project_root()
 
+    is_installer = target_name == "installer"
+    
     if datas is None:
         datas = []
         conf = os.path.join(project_root, "src", "config", "ai-tools.conf")
@@ -67,26 +63,23 @@ def generate_spec(
         version_py = os.path.join(project_root, "src", "version.py")
         if os.path.exists(version_py):
             datas.append((version_py, "."))
-
-        # installer 需要打包 ai-review 和 ai-message
-        if target_name == "installer":
-            linux_review = os.path.join(project_root, "build", "linux", "ai-review")
-            linux_message = os.path.join(project_root, "build", "linux", "ai-message")
-            win_review = os.path.join(project_root, "build", "windows", "ai-review.exe")
-            win_message = os.path.join(project_root, "build", "windows", "ai-message.exe")
-            macos_review = os.path.join(project_root, "build", "macos", "ai-review")
-            macos_message = os.path.join(project_root, "build", "macos", "ai-message")
+        
+        # installer 需要打包 ai-review 和 ai-message 可执行文件
+        if is_installer:
+            if output_dir and isinstance(output_dir, str):
+                review_exe = os.path.join(output_dir, "ai-review" if sys.platform != "win32" else "ai-review.exe")
+                message_exe = os.path.join(output_dir, "ai-message" if sys.platform != "win32" else "ai-message.exe")
+            else:
+                raise ValueError("output_dir is required when building installer")
             
-            current = get_target_platform()
-            if current == "linux" and os.path.exists(linux_review) and os.path.exists(linux_message):
-                datas.append((linux_review, "."))
-                datas.append((linux_message, "."))
-            elif current == "windows" and os.path.exists(win_review) and os.path.exists(win_message):
-                datas.append((win_review, "."))
-                datas.append((win_message, "."))
-            elif current == "macos" and os.path.exists(macos_review) and os.path.exists(macos_message):
-                datas.append((macos_review, "."))
-                datas.append((macos_message, "."))
+            if os.path.exists(review_exe) and os.path.exists(message_exe):
+                datas.append((review_exe, "."))
+                datas.append((message_exe, "."))
+            elif os.path.exists(review_exe) or os.path.exists(message_exe):
+                missing = "ai-review" if not os.path.exists(review_exe) else "ai-message"
+                raise ValueError(f"installer requires both ai-review and ai-message; {missing} not found at {os.path.dirname(review_exe)}/{missing}")
+            else:
+                raise ValueError(f"installer requires both ai-review and ai-message; neither found in {os.path.dirname(review_exe)}/")
 
     hidden_imports_list = [
         "requests",
@@ -164,25 +157,11 @@ exe = EXE(
 def run_pyinstaller(
     target_name: str,
     script_path: str,
-    spec_path: Optional[str] = None,
-    output_dir: Optional[str] = None,
+    output_dir: str,
 ) -> int:
-    """运行 PyInstaller 编译指定目标。
-
-    Args:
-        target_name: 目标名称 (ai-review, ai-message, installer)
-        script_path: Python 脚本路径
-        spec_path: 可选的 spec 文件路径
-        output_dir: 输出目录
-
-    Returns:
-        退出码
-    """
+    """运行 PyInstaller 编译指定目标。"""
     build_dir = get_build_dir()
-    if output_dir is None:
-        output_dir = os.path.join(build_dir, target_name)
-
-    spec_file = generate_spec(target_name, script_path, build_dir)
+    spec_file = generate_spec(target_name, script_path, build_dir, output_dir=output_dir)
 
     pyinstaller_cmd = [
         sys.executable, "-m", "PyInstaller",
@@ -196,45 +175,6 @@ def run_pyinstaller(
     return result.returncode
 
 
-def build_windows(build_dir: str) -> bool:
-    """编译 Windows 版本。"""
-    print("\n" + "=" * 50)
-    print("  编译 Windows 版本")
-    print("=" * 50)
-
-    project_root = get_project_root()
-
-    # 编译 ai-review
-    print("\n[1/3] 编译 ai-review.exe...")
-    rc = run_pyinstaller(
-        "ai-review",
-        os.path.join(project_root, "src", "hooks", "pre_commit.py"),
-        output_dir=os.path.join(build_dir, "windows"),
-    )
-    print(f"ai-review.exe: {'OK' if rc == 0 else 'FAIL'}")
-
-    # 编译 ai-message
-    print("[2/3] 编译 ai-message.exe...")
-    rc = run_pyinstaller(
-        "ai-message",
-        os.path.join(project_root, "src", "hooks", "prepare_commit_msg.py"),
-        output_dir=os.path.join(build_dir, "windows"),
-    )
-    print(f"ai-message.exe: {'OK' if rc == 0 else 'FAIL'}")
-
-    # 编译 installer
-    print("[3/3] 编译 installer.exe...")
-    install_src = os.path.join(project_root, "src", "tools", "deploy.py")
-    rc = run_pyinstaller(
-        "installer",
-        install_src,
-        output_dir=os.path.join(build_dir, "windows"),
-    )
-    print(f"installer.exe: {'OK' if rc == 0 else 'FAIL'}")
-
-    return rc == 0
-
-
 def build_linux(build_dir: str) -> bool:
     """编译 Linux 版本。"""
     print("\n" + "=" * 50)
@@ -243,7 +183,6 @@ def build_linux(build_dir: str) -> bool:
 
     project_root = get_project_root()
 
-    # 编译 ai-review
     print("\n[1/3] 编译 ai-review...")
     rc = run_pyinstaller(
         "ai-review",
@@ -252,7 +191,6 @@ def build_linux(build_dir: str) -> bool:
     )
     print(f"ai-review: {'OK' if rc == 0 else 'FAIL'}")
 
-    # 编译 ai-message
     print("[2/3] 编译 ai-message...")
     rc = run_pyinstaller(
         "ai-message",
@@ -261,7 +199,6 @@ def build_linux(build_dir: str) -> bool:
     )
     print(f"ai-message: {'OK' if rc == 0 else 'FAIL'}")
 
-    # 编译 installer
     print("[3/3] 编译 installer...")
     install_src = os.path.join(project_root, "src", "tools", "deploy.py")
     rc = run_pyinstaller(
@@ -270,6 +207,42 @@ def build_linux(build_dir: str) -> bool:
         output_dir=os.path.join(build_dir, "linux"),
     )
     print(f"installer: {'OK' if rc == 0 else 'FAIL'}")
+
+    return rc == 0
+
+
+def build_windows(build_dir: str) -> bool:
+    """编译 Windows 版本。"""
+    print("\n" + "=" * 50)
+    print("  编译 Windows 版本")
+    print("=" * 50)
+
+    project_root = get_project_root()
+
+    print("\n[1/3] 编译 ai-review...")
+    rc = run_pyinstaller(
+        "ai-review",
+        os.path.join(project_root, "src", "hooks", "pre_commit.py"),
+        output_dir=os.path.join(build_dir, "windows"),
+    )
+    print(f"ai-review.exe: {'OK' if rc == 0 else 'FAIL'}")
+
+    print("[2/3] 编译 ai-message...")
+    rc = run_pyinstaller(
+        "ai-message",
+        os.path.join(project_root, "src", "hooks", "prepare_commit_msg.py"),
+        output_dir=os.path.join(build_dir, "windows"),
+    )
+    print(f"ai-message.exe: {'OK' if rc == 0 else 'FAIL'}")
+
+    print("[3/3] 编译 installer...")
+    install_src = os.path.join(project_root, "src", "tools", "deploy.py")
+    rc = run_pyinstaller(
+        "installer",
+        install_src,
+        output_dir=os.path.join(build_dir, "windows"),
+    )
+    print(f"installer.exe: {'OK' if rc == 0 else 'FAIL'}")
 
     return rc == 0
 
@@ -310,55 +283,22 @@ def build_macos(build_dir: str) -> bool:
     return rc == 0
 
 
-def build_all() -> bool:
-    """编译所有平台版本。"""
-    project_root = get_project_root()
+def build_current_system() -> bool:
+    """编译当前系统的版本。"""
+    current_platform = get_target_platform()
+    print(f"\n当前平台: {current_platform}")
+    
     build_dir = get_build_dir()
     ensure_dirs(build_dir)
 
-    all_ok = True
-
-    print("=" * 50)
-    print("  AI Git Hooks - 全平台编译")
-    print("=" * 50)
-
-    current_system = get_target_platform()
-
-    if current_system == "linux":
-        all_ok = build_linux(build_dir) and all_ok
-    elif current_system == "windows":
-        all_ok = build_windows(build_dir) and all_ok
-    elif current_system == "macos":
-        all_ok = build_macos(build_dir) and all_ok
-    else:
-        print(f"警告: 未知平台 {current_system}")
-        all_ok = build_linux(build_dir) and all_ok
-        all_ok = build_windows(build_dir) and all_ok
-
-    print("\n" + "=" * 50)
-    if all_ok:
-        print("  所有平台编译成功!")
-    else:
-        print("  部分平台编译失败!")
-    print("=" * 50)
-
-    return all_ok
-
-
-def build_single(target: str) -> bool:
-    """编译单个平台。"""
-    build_dir = get_build_dir()
-    ensure_dirs(build_dir)
-
-    if target == "linux":
+    if current_platform == "linux":
         return build_linux(build_dir)
-    elif target == "windows":
+    elif current_platform == "windows":
         return build_windows(build_dir)
-    elif target == "macos":
+    elif current_platform == "macos":
         return build_macos(build_dir)
     else:
-        print(f"未知平台: {target}")
-        print("支持: linux, windows, macos, all")
+        print(f"警告: 未知平台 {current_platform}")
         return False
 
 
@@ -370,7 +310,6 @@ def clean_builds() -> None:
         print("构建目录不存在, 无需清理。")
         return
 
-    # 只清理构建产物和目标目录，保留 venv、脚本、requirements 等
     keep_dirs = {"venv"}
     keep_patterns = {"build.sh", "build.bat", "build.py", "requirements.txt"}
     targets = ["linux", "windows", "macos"]
@@ -379,11 +318,9 @@ def clean_builds() -> None:
         if item in keep_dirs or item in keep_patterns:
             continue
         path = os.path.join(build_dir, item)
-        # 清理目标目录
         if item in targets and os.path.isdir(path):
             shutil.rmtree(path)
             print(f"  [OK] 清理: {path}")
-        # 清理 .spec 文件
         elif item.endswith(".spec"):
             os.remove(path)
             print(f"  [OK] 清理: {path}")
@@ -394,35 +331,28 @@ def clean_builds() -> None:
 def show_output(build_dir: str) -> None:
     """显示已构建的文件。"""
     print("\n构建产物:")
-
-    for target in ["linux", "windows", "macos"]:
-        output_dir = os.path.join(build_dir, target)
-        if os.path.exists(output_dir):
-            print(f"\n[{target.upper()}]")
-            for f in os.listdir(output_dir):
-                path = os.path.join(output_dir, f)
-                size = os.path.getsize(path)
-                print(f"  {f} ({size / 1024 / 1024:.1f} MB)")
+    current_platform = get_target_platform()
+    output_dir = os.path.join(build_dir, current_platform)
+    if os.path.exists(output_dir):
+        for f in os.listdir(output_dir):
+            path = os.path.join(output_dir, f)
+            size = os.path.getsize(path)
+            print(f"  {f} ({size / 1024 / 1024:.1f} MB)")
 
 
 def main() -> int:
     """主入口。"""
     parser = argparse.ArgumentParser(
-        description="AI Git Hooks 交叉编译工具",
-        formatter_class=argparse.RawTextHelpFormatter,
+        description="AI Git Hooks 构建工具",
     )
     parser.add_argument(
         "target",
         nargs="?",
-        default="auto",
-        choices=["auto", "linux", "windows", "macos", "all", "clean"],
-        help="""目标平台:
-  auto     - 根据当前平台自动选择 (默认)
-  linux    - 编译 Linux 版本
-  windows  - 编译 Windows 版本
-  macos    - 编译 macOS 版本
-  all      - 编译所有平台
-  clean    - 清理构建产物""",
+        default="build",
+        choices=["build", "clean"],
+        help="""操作:
+  build     - 根据当前平台编译 (默认)
+  clean     - 清理构建产物""",
     )
 
     args = parser.parse_args()
@@ -431,19 +361,10 @@ def main() -> int:
         clean_builds()
         return 0
 
-    if args.target == "all":
-        success = build_all()
-        if success:
-            show_output(get_build_dir())
-        return 0 if success else 1
-
-    if args.target == "auto":
-        success = build_single(get_target_platform())
-        if success:
-            show_output(get_build_dir())
-        return 0 if success else 1
-
-    return 0 if build_single(args.target) else 1
+    success = build_current_system()
+    if success:
+        show_output(get_build_dir())
+    return 0 if success else 1
 
 
 if __name__ == "__main__":
