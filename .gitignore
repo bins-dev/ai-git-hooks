@@ -1,0 +1,36 @@
+# === 构建输出 ===
+build/ai-*/   # 各平台构建输出
+build/linux/
+build/windows/
+build/macos/
+build/ai-review/
+build/ai-message/
+build/installer/
+build/*.spec
+dist/
+
+# === Python ===
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+venv/
+.venv/
+venv.tmp/
+
+# === IDE ===
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === Git hooks (编译后的二进制) ===
+.git/hooks/ai-tools/
+.git/hooks/pre-commit
+.git/hooks/commit-msg*
