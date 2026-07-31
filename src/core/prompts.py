@@ -22,7 +22,8 @@ def get_ai_tools_dir() -> Optional[str]:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
         )
         if result.returncode == 0:
             hooks_dir = os.path.join(result.stdout.strip(), ".git", "hooks", "ai-tools")
@@ -60,7 +61,8 @@ def load_system_prompt(prompt_type: str = "review") -> str:
         import subprocess
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
         )
         if result.returncode == 0:
             git_root = result.stdout.strip()
@@ -105,7 +107,8 @@ def get_prompt_file_path(prompt_type: str = "review") -> Optional[str]:
         import subprocess
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
         )
         if result.returncode == 0:
             git_root = result.stdout.strip()

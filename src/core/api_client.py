@@ -129,17 +129,42 @@ def clean_response(content: str) -> str:
 def ask_continue(prompt: str = "你是否要继续？(y/N)") -> bool:
     """交互式询问用户是否继续。
 
+    Git hook 执行时 stdin 通常被 git 重定向 (非 tty), 直接读 sys.stdin 会
+    立即 EOF。需要打开控制台设备读取用户输入:
+      - Unix: /dev/tty
+      - Windows: CONIN$ (控制台输入设备, 等价于 /dev/tty)
+
     Returns:
         True=继续, False=中止
     """
+    import sys
+
+    print(prompt, flush=True)
+
+    # Windows: 优先从 CONIN$ 读取控制台输入
+    if sys.platform == "win32":
+        try:
+            with open("CONIN$", "r", encoding="utf-8", errors="replace") as con:
+                answer = con.readline().strip().lower()
+            return answer in ("y", "yes")
+        except (OSError, ValueError):
+            # CONIN$ 不可用 (例如非控制台环境), 回退到 stdin
+            pass
+        if sys.stdin.isatty():
+            try:
+                answer = input().strip().lower()
+                return answer in ("y", "yes")
+            except (EOFError, OSError):
+                return False
+        return False
+
+    # Unix 类系统优先使用 /dev/tty (避免 git hook 占用 stdin)
     try:
-        print(prompt)
         with open("/dev/tty", "r") as tty:
             answer = tty.readline().strip().lower()
         return answer in ("y", "yes")
     except (OSError, IOError):
-        # TTY 不可用时, 假设继续
-        import sys
+        # TTY 不可用时, 回退到 stdin
         if sys.stdin.isatty():
             try:
                 answer = input().strip().lower()

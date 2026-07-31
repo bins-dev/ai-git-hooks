@@ -19,7 +19,8 @@ def get_staged_files(file_types: Optional[List[str]] = None) -> List[str]:
     try:
         result = subprocess.run(
             ["git", "diff", "--cached", "--name-only", "--"],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=30,
         )
         if result.returncode != 0:
             return []
@@ -57,11 +58,12 @@ def get_staged_diff(file_paths: Optional[List[str]] = None) -> str:
     try:
         cmd = ["git", "diff", "--cached", "--"] + (file_paths or [])
         result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=30,
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=30,
         )
         if result.returncode != 0:
             return ""
-        return result.stdout
+        return result.stdout or ""
     except (subprocess.TimeoutExpired, FileNotFoundError):
         return ""
 
@@ -71,7 +73,8 @@ def get_git_root() -> Optional[str]:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -93,7 +96,8 @@ def get_is_git_repository() -> bool:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
         )
         return result.stdout.strip().lower() == "true"
     except (subprocess.TimeoutExpired, FileNotFoundError):

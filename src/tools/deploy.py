@@ -29,7 +29,8 @@ def find_git_root() -> str:
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=10,
         )
         if result.returncode == 0:
             return result.stdout.strip()
@@ -73,6 +74,28 @@ def get_deploy_version() -> str:
         return get_version()
     except ImportError:
         return "?.?.?"
+
+
+def _make_executable(path: str) -> None:
+    """设置文件可执行权限 (跨平台)。
+
+    Windows 上 chmod 不影响实际可执行性 (由文件扩展名决定),
+    但调用不会报错; Unix 上设置 0o755。
+    """
+    try:
+        os.chmod(path, 0o755)
+    except OSError:
+        pass
+
+
+def _to_posix_path(path: str) -> str:
+    """将路径转换为 POSIX 风格 (/ 分隔符)。
+
+    用于写入 sh 脚本中的路径, 确保 Git for Windows 自带的 bash
+    能正确解析 (反斜杠在 sh 双引号中可能引起歧义)。
+    在 Windows 上, 形如 C:/Users/... 的路径可以被 bash 和 .exe 同时接受。
+    """
+    return path.replace("\\", "/")
 
 
 def deploy(git_root: str) -> None:
@@ -123,30 +146,26 @@ def deploy(git_root: str) -> None:
                 print(f"  [OK] {exe_name}")
 
     # pre-commit (代码审查)
-    if sys.platform == "win32":
-        pre_commit_path = os.path.join(hooks_dir, "pre-commit.bat")
-        pre_commit_content = f'echo [AI Code Review] Running...\nexec "{os.path.join(ai_tools_dir, review_exe)}"\n'
-    else:
-        pre_commit_path = os.path.join(hooks_dir, "pre-commit")
-        pre_commit_content = f'#!/bin/sh\nexec "{os.path.join(ai_tools_dir, review_exe)}" --review\n'
+    # 注意: Git for Windows 通过自带的 sh 解释执行 hook, 查找不带扩展名的文件,
+    # .bat 后缀的 hook 不会被调用, 因此在所有平台都创建 sh 脚本。
+    # 路径使用 POSIX 风格 (/) 以确保 sh 能正确解析。
+    pre_commit_path = os.path.join(hooks_dir, "pre-commit")
+    review_path = _to_posix_path(os.path.join(ai_tools_dir, review_exe))
+    pre_commit_content = f'#!/bin/sh\nexec "{review_path}" --review\n'
 
-    with open(pre_commit_path, "w", encoding="utf-8") as f:
+    with open(pre_commit_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(pre_commit_content)
-    os.chmod(pre_commit_path, 0o755)
+    _make_executable(pre_commit_path)
     print(f"  [OK] pre-commit -> {review_exe}")
 
     # prepare-commit-msg (提交信息生成)
-    if sys.platform == "win32":
-        hook_path = os.path.join(hooks_dir, "prepare-commit-msg.bat")
-        hook_content = f'"{os.path.join(ai_tools_dir, message_exe)}" %1 %2\r\n'
-    else:
-        hook_path = os.path.join(hooks_dir, "prepare-commit-msg")
-        hook_content = f'#!/bin/sh\nexec "{os.path.join(ai_tools_dir, message_exe)}" "$@"\n'
+    hook_path = os.path.join(hooks_dir, "prepare-commit-msg")
+    message_path = _to_posix_path(os.path.join(ai_tools_dir, message_exe))
+    hook_content = f'#!/bin/sh\nexec "{message_path}" "$@"\n'
 
-    with open(hook_path, "w", encoding="utf-8") as f:
+    with open(hook_path, "w", encoding="utf-8", newline="\n") as f:
         f.write(hook_content)
-    if sys.platform != "win32":
-        os.chmod(hook_path, 0o755)
+    _make_executable(hook_path)
     print(f"  [OK] prepare-commit-msg -> {message_exe}")
 
     version = get_deploy_version()

@@ -15,8 +15,10 @@ import argparse
 import sys
 import os
 
-# 确保能导入项目模块
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 确保能导入项目模块 (需要项目根目录在 sys.path 中, 以便 `from src.xxx import ...` 生效)
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
 
 def run_install(args: argparse.Namespace) -> int:

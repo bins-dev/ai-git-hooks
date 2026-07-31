@@ -52,7 +52,8 @@ class Config:
             import subprocess
             result = subprocess.run(
                 ["git", "rev-parse", "--show-toplevel"],
-                capture_output=True, text=True, timeout=10,
+                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=10,
             )
             if result.returncode == 0:
                 git_root = result.stdout.strip()

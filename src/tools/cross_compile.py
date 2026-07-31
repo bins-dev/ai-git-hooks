@@ -2,8 +2,13 @@
 """构建工具。
 
 用法:
-    python cross_compile.py     # 根据当前系统编译
-    python cross_compile.py clean  # 清理构建产物
+    python cross_compile.py             # 根据当前系统编译
+    python cross_compile.py build       # 根据当前系统编译
+    python cross_compile.py windows     # 编译 Windows 版本
+    python cross_compile.py linux       # 编译 Linux 版本
+    python cross_compile.py macos       # 编译 macOS 版本
+    python cross_compile.py all         # 编译当前系统可用的全部目标
+    python cross_compile.py clean       # 清理构建产物
 """
 
 import argparse
@@ -90,13 +95,14 @@ def generate_spec(
         "certifi",
     ]
 
+    # 使用 repr() 写入路径, 以正确转义 Windows 反斜杠 (避免 \U, \N 等被解释为 Unicode 转义)
     datas_str = ",\n        ".join(
-        f'        ("{path}", "{dest}")'
+        f"        ({repr(path)}, {repr(dest)})"
         for path, dest in datas
     )
 
     hidden_str = ",\n        ".join(
-        f'        "{mod}"'
+        f"        {repr(mod)}"
         for mod in hidden_imports_list
     )
 
@@ -105,7 +111,7 @@ def generate_spec(
 block_cipher = None
 
 a = Analysis(
-    ["{script_path}"],
+    [{repr(script_path)}],
     pathex=[],
     binaries=[],
     datas=[
@@ -132,7 +138,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="{target_name}",
+    name={repr(target_name)},
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -287,7 +293,7 @@ def build_current_system() -> bool:
     """编译当前系统的版本。"""
     current_platform = get_target_platform()
     print(f"\n当前平台: {current_platform}")
-    
+
     build_dir = get_build_dir()
     ensure_dirs(build_dir)
 
@@ -300,6 +306,38 @@ def build_current_system() -> bool:
     else:
         print(f"警告: 未知平台 {current_platform}")
         return False
+
+
+def build_single(target: str) -> bool:
+    """编译指定平台的版本。
+
+    Args:
+        target: 目标平台 (linux/windows/macos)
+
+    Returns:
+        是否成功
+    """
+    build_dir = get_build_dir()
+    ensure_dirs(build_dir)
+
+    if target == "linux":
+        return build_linux(build_dir)
+    elif target == "windows":
+        return build_windows(build_dir)
+    elif target == "macos":
+        return build_macos(build_dir)
+    else:
+        print(f"警告: 未知平台 {target}")
+        return False
+
+
+def build_all() -> bool:
+    """编译当前系统可用的全部目标。
+
+    Windows 上编译 windows, Linux 上编译 linux, macOS 上编译 macos。
+    跨平台编译需要额外工具 (wine / docker),不支持时跳过。
+    """
+    return build_current_system()
 
 
 def clean_builds() -> None:
@@ -349,9 +387,13 @@ def main() -> int:
         "target",
         nargs="?",
         default="build",
-        choices=["build", "clean"],
+        choices=["build", "clean", "linux", "windows", "macos", "all"],
         help="""操作:
   build     - 根据当前平台编译 (默认)
+  windows   - 编译 Windows 版本
+  linux     - 编译 Linux 版本
+  macos     - 编译 macOS 版本
+  all       - 编译当前系统可用的全部目标
   clean     - 清理构建产物""",
     )
 
@@ -361,7 +403,13 @@ def main() -> int:
         clean_builds()
         return 0
 
-    success = build_current_system()
+    if args.target == "build":
+        success = build_current_system()
+    elif args.target == "all":
+        success = build_all()
+    else:
+        success = build_single(args.target)
+
     if success:
         show_output(get_build_dir())
     return 0 if success else 1
